@@ -1,0 +1,50 @@
+name: PhoneGram Archive Audit
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "PhoneGram_0.4_AltStore_build.zip"
+      - ".github/workflows/audit.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download repository
+        uses: actions/checkout@v4
+
+      - name: Inspect PhoneGram archive
+        run: |
+          python - <<'PY'
+          import zipfile
+          from pathlib import Path
+
+          archive = Path("PhoneGram_0.4_AltStore_build.zip")
+          report = ["PHONEGRAM 0.4 AUDIT", ""]
+
+          if not archive.exists():
+              report.append("ERROR: ZIP archive not found")
+          else:
+              with zipfile.ZipFile(archive) as z:
+                  report.append("ARCHIVE CONTENTS:")
+                  for item in z.infolist():
+                      report.append(f"{item.filename} ({item.file_size} bytes)")
+                  report.append("")
+                  report.append("FILE COUNT: " + str(len(z.infolist())))
+
+          Path("PHONEGRAM_AUDIT.txt").write_text(
+              "\n".join(report), encoding="utf-8"
+          )
+          PY
+
+      - name: Save audit report
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add PHONEGRAM_AUDIT.txt
+          git commit -m "Add PhoneGram archive audit report" || true
+          git push
