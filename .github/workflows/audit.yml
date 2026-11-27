@@ -1,3 +1,4 @@
+
 name: PhoneGram Build
 
 on:
@@ -11,6 +12,28 @@ permissions:
   contents: read
 
 jobs:
+  source:
+    name: Export PhoneGram source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract project
+        run: |
+          unzip -q PhoneGram_0.4_AltStore_build.zip -d extracted
+          APP_DIR="$(find extracted -name pubspec.yaml -printf '%h\n' | grep '/app$' | head -n 1)"
+          test -n "$APP_DIR" || exit 1
+          echo "APP_DIR=$APP_DIR" >> "$GITHUB_ENV"
+
+      - name: Upload source files
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhoneGram-source
+          path: |
+            ${{ env.APP_DIR }}/lib/
+            ${{ env.APP_DIR }}/pubspec.yaml
+          if-no-files-found: error
+
   android:
     name: Android APK
     runs-on: ubuntu-latest
@@ -39,6 +62,7 @@ jobs:
         with:
           name: PhoneGram-APK
           path: ${{ env.APP_DIR }}/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
 
   ios:
     name: iPhone IPA
@@ -57,7 +81,7 @@ jobs:
         with:
           channel: stable
 
-      - name: Build IPA
+      - name: Build unsigned IPA
         working-directory: ${{ env.APP_DIR }}
         run: |
           flutter create --platforms=ios .
@@ -71,3 +95,4 @@ jobs:
         with:
           name: PhoneGram-IPA-unsigned
           path: ${{ env.APP_DIR }}/PhoneGram-unsigned.ipa
+          if-no-files-found: error
