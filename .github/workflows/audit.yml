@@ -1,4 +1,4 @@
-name: PhoneGram Archive Audit
+name: PhoneGram Build
 
 on:
   workflow_dispatch:
@@ -8,43 +8,66 @@ on:
       - ".github/workflows/audit.yml"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  audit:
+  android:
+    name: Android APK
     runs-on: ubuntu-latest
     steps:
-      - name: Download repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Inspect PhoneGram archive
+      - name: Extract project
         run: |
-          python - <<'PY'
-          import zipfile
-          from pathlib import Path
+          unzip -q PhoneGram_0.4_AltStore_build.zip -d extracted
+          APP_DIR="$(find extracted -name pubspec.yaml -printf '%h\n' | grep '/app$' | head -n 1)"
+          test -n "$APP_DIR" || exit 1
+          echo "APP_DIR=$APP_DIR" >> "$GITHUB_ENV"
 
-          archive = Path("PhoneGram_0.4_AltStore_build.zip")
-          report = ["PHONEGRAM 0.4 AUDIT", ""]
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
 
-          if not archive.exists():
-              report.append("ERROR: ZIP archive not found")
-          else:
-              with zipfile.ZipFile(archive) as z:
-                  report.append("ARCHIVE CONTENTS:")
-                  for item in z.infolist():
-                      report.append(f"{item.filename} ({item.file_size} bytes)")
-                  report.append("")
-                  report.append("FILE COUNT: " + str(len(z.infolist())))
-
-          Path("PHONEGRAM_AUDIT.txt").write_text(
-              "\n".join(report), encoding="utf-8"
-          )
-          PY
-
-      - name: Save audit report
+      - name: Build APK
+        working-directory: ${{ env.APP_DIR }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add PHONEGRAM_AUDIT.txt
-          git commit -m "Add PhoneGram archive audit report" || true
-          git push
+          flutter create --platforms=android .
+          flutter pub get
+          flutter build apk --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhoneGram-APK
+          path: ${{ env.APP_DIR }}/build/app/outputs/flutter-apk/app-release.apk
+
+  ios:
+    name: iPhone IPA
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract project
+        run: |
+          unzip -q PhoneGram_0.4_AltStore_build.zip -d extracted
+          APP_DIR="$(find extracted -name pubspec.yaml | sed 's|/pubspec.yaml$||' | grep '/app$' | head -n 1)"
+          test -n "$APP_DIR" || exit 1
+          echo "APP_DIR=$APP_DIR" >> "$GITHUB_ENV"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Build IPA
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          flutter create --platforms=ios .
+          flutter pub get
+          flutter build ios --release --no-codesign
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry PhoneGram-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhoneGram-IPA-unsigned
+          path: ${{ env.APP_DIR }}/PhoneGram-unsigned.ipa
